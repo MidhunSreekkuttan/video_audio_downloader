@@ -1,3 +1,4 @@
 @echo off
-py audio.py
+call env\Scripts\activate.bat
+python audio.py
 PAUSE
