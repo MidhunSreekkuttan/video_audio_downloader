@@ -23,6 +23,7 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 
 export default function Home() {
   const [input, setInput] = useState('');
+  const [batchLinks, setBatchLinks] = useState<string[] | null>(null);
   const [items, setItems] = useState<MediaInfo[]>([]);
   const [selections, setSelections] = useState<Qualities[]>([]);
   const [tab, setTab] = useState<'workspace' | 'history'>('workspace');
@@ -30,6 +31,49 @@ export default function Home() {
   const [active, setActive] = useState<Job[]>([]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  function clearInspection() {
+    setItems([]); setSelections([]); setError('');
+  }
+
+  function openBatch() {
+    setBatchLinks([input, '']);
+    clearInspection();
+  }
+
+  function updateBatch(index: number, value: string) {
+    setBatchLinks(previous => previous?.map((link, i) => i === index ? value : link) || []);
+    clearInspection();
+  }
+
+  function pasteBatch(index: number, event: React.ClipboardEvent<HTMLInputElement>) {
+    const links = event.clipboardData.getData('text').split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (links.length < 2) return;
+    event.preventDefault();
+    if (!batchLinks || batchLinks.length - 1 + links.length > 10) {
+      setError('A batch can contain up to 10 links.');
+      return;
+    }
+    setBatchLinks(previous => previous ? [...previous.slice(0, index), ...links, ...previous.slice(index + 1)] : previous);
+    clearInspection();
+  }
+
+  function pasteSingle(event: React.ClipboardEvent<HTMLInputElement>) {
+    const links = event.clipboardData.getData('text').split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (links.length < 2) return;
+    event.preventDefault();
+    if (links.length > 10) { setError('A batch can contain up to 10 links.'); return; }
+    setBatchLinks(links); clearInspection();
+  }
+
+  function useSingleLink() {
+    const filled = (batchLinks || []).filter(link => link.trim());
+    if (filled.length > 1) {
+      setError('Remove extra links before switching to single link.');
+      return;
+    }
+    setInput(filled[0] || ''); setBatchLinks(null); clearInspection();
+  }
 
   function toggleQuality(index: number, kind: keyof Qualities, quality: number) {
     setSelections(previous => previous.map((selection, i) => i !== index ? selection : {
@@ -65,7 +109,7 @@ export default function Home() {
 
   async function inspect(event: React.FormEvent) {
     event.preventDefault();
-    const urls = input.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    const urls = (batchLinks || [input]).flatMap(link => link.split(/[\n,]+/)).map(s => s.trim()).filter(Boolean);
     if (!urls.length || urls.length > 10) { setError('Enter between 1 and 10 links.'); return; }
     setError(''); setSubmitting(true);
     setItems([]); setSelections([]);
@@ -96,9 +140,11 @@ export default function Home() {
     if (!selected.length) { setError('Select at least one quality to download.'); return; }
     setError(''); setSubmitting(true);
     try {
-      const response = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        urls: selected.map(({ item }) => item.url), selections: selected.map(({ qualities }) => qualities)
-      }) });
+      const response = await fetch('/api/download', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          urls: selected.map(({ item }) => item.url), selections: selected.map(({ qualities }) => qualities)
+        })
+      });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not start download.');
       const job = result as Job;
@@ -108,7 +154,7 @@ export default function Home() {
         const ids: string[] = JSON.parse(localStorage.getItem('media-desk-jobs') || '[]');
         localStorage.setItem('media-desk-jobs', JSON.stringify([job.id, ...ids].slice(0, 100)));
       } catch { /* History is optional. */ }
-      setItems([]); setSelections([]); setInput('');
+      setItems([]); setSelections([]); setInput(''); setBatchLinks(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start download.');
     } finally { setSubmitting(false); }
@@ -143,8 +189,42 @@ export default function Home() {
         <div className="workspace-grid">
           <form className="panel form-panel" onSubmit={inspect}>
             <div className="section-heading"><span className="section-icon"><Icon name="download" /></span><div><h2>New download</h2><p>Inspect links to see available qualities.</p></div></div>
-            <div className="field"><label htmlFor="links">Media links</label><div className="input-wrap"><Icon name="link" size={19} /><textarea id="links" value={input} disabled={submitting} onChange={e => { setInput(e.target.value); setItems([]); setSelections([]); }} placeholder="Paste your media links here…" rows={5} /></div>
-              <div className="hint"><span>One URL per line, or separate with commas.</span><span>Max 10</span></div></div>
+            {batchLinks ? <div className="field batch-composer">
+              <div className="batch-header">
+                <div className="batch-heading"><span className="batch-icon"><Icon name="layers" size={21} /></span>
+                  <div><strong>Batch downloads</strong><small>Each link gets its own quality options.</small></div>
+                </div>
+                <span className="batch-count">{batchLinks.filter(link => link.trim()).length} / 10</span>
+              </div>
+              <div className="batch-rows">
+                {batchLinks.map((link, index) => <div className="batch-row" key={index}>
+                  <span className="row-number">{String(index + 1).padStart(2, '0')}</span>
+                  <input aria-label={`Media link ${index + 1}`} type="text" inputMode="url" value={link} disabled={submitting}
+                    onChange={e => updateBatch(index, e.target.value)} onPaste={e => pasteBatch(index, e)} placeholder="Paste media link" />
+                  <button type="button" className="remove-link" aria-label={`Remove link ${index + 1}`} disabled={submitting || batchLinks.length === 1}
+                    onClick={() => { setBatchLinks(previous => previous?.filter((_, i) => i !== index) || null); clearInspection(); }}>×</button>
+                </div>)}
+              </div>
+              <div className="batch-actions">
+                <button type="button" className="add-link" disabled={submitting || batchLinks.length >= 10}
+                  onClick={() => { setBatchLinks(previous => [...(previous || []), '']); clearInspection(); }}>+ Add another link</button>
+                <button type="button" className="single-link" disabled={submitting} onClick={useSingleLink}>Single link</button>
+              </div>
+              <p className="batch-note">You can also paste a list of links into any row.</p>
+            </div> : <div className="field">
+              <label htmlFor="links">Media link</label>
+              <div className="input-wrap"><Icon name="link" size={19} /><input id="links" type="text" inputMode="url" value={input} disabled={submitting}
+                onChange={e => { setInput(e.target.value); clearInspection(); }} onPaste={pasteSingle} placeholder="Paste your media link here…" /></div>
+              <button type="button" className="batch-card" disabled={submitting} onClick={openBatch}>
+                <span className="batch-illustration" aria-hidden="true">
+                  <span className="mini-card mini-back" /><span className="mini-card mini-middle" />
+                  <span className="mini-card mini-front"><Icon name="video" size={17} /><i /></span>
+                </span>
+                <span className="batch-card-copy"><span className="batch-pill">MULTI-FILE</span><strong>Add multiple files</strong>
+                  <small>Queue up to 10 links in one download.</small></span>
+                <span className="batch-open" aria-hidden="true"><Icon name="arrow" size={19} /></span>
+              </button>
+            </div>}
             <button className="primary" disabled={submitting} type="submit"><Icon name="link" size={19} />{submitting ? 'Processing…' : 'Inspect links'}<Icon name="arrow" size={18} /></button>
             {items.length > 0 && <div className="inspection-results">
               <h2>Available qualities</h2>

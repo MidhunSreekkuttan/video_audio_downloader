@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import zipfile
+from yt_options import runtime_options
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Windowless Python has no console streams. Keep child tools windowless too.
@@ -99,6 +100,7 @@ def main():
             'noplaylist': True, 'quiet': True, 'no_warnings': True,
             'windowsfilenames': True, 'progress_hooks': [progress],
             'ffmpeg_location': ffmpeg,
+            **runtime_options(),
         }
         if mode == 'video':
             options.update({
@@ -124,10 +126,12 @@ def main():
                             with YoutubeDL(audio_options) as downloader:
                                 info = downloader.extract_info(url, download=True)
                         except Exception as exc:
-                            if '403' not in str(exc):
+                            message = str(exc).lower()
+                            if not any(reason in message for reason in ('403', 'requested format is not available')):
                                 raise
-                            # Try the source's advertised combined format.
-                            audio_options['format'] = 'best[acodec!=none][vcodec!=none]'
+                            # Accept any advertised format containing audio,
+                            # including combined video/audio streams.
+                            audio_options['format'] = 'best*[acodec!=none]'
                             with YoutubeDL(audio_options) as downloader:
                                 info = downloader.extract_info(url, download=True)
                         if not info:

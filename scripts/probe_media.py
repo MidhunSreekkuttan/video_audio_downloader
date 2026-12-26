@@ -1,5 +1,6 @@
 """Inspect source metadata without downloading media files."""
 import windowless
+from yt_options import runtime_options
 import json
 import os
 from pathlib import Path
@@ -40,7 +41,7 @@ def main():
         item = {'url': url, 'qualities': {'audio': [], 'video': []}}
         try:
             with YoutubeDL({'quiet': True, 'no_warnings': True, 'noplaylist': True,
-                            'skip_download': True, 'socket_timeout': 20}) as downloader:
+                            'skip_download': True, 'socket_timeout': 20, **runtime_options()}) as downloader:
                 info = downloader.extract_info(url, download=False)
             if not info or info.get('_type') in ('playlist', 'multi_video'):
                 raise RuntimeError('Submit a link to a single media item.')

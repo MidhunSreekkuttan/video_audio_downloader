@@ -23,7 +23,9 @@ class WorkerTests(unittest.TestCase):
                             '-i', 'color=c=purple:s=64x64:d=1', '-f', 'lavfi', '-i',
                             'anullsrc=r=44100:cl=mono', '-shortest', '-c:v', 'libx264',
                             '-c:a', 'aac', '-y', str(clip)], check=True)
-            for with_video in (False, True):
+            for with_video, failure in ((False, 'HTTP Error 403: Forbidden'),
+                                        (False, 'Requested format is not available'),
+                                        (True, 'Requested format is not available')):
                 calls = []
 
                 class FakeDownloader:
@@ -40,12 +42,12 @@ class WorkerTests(unittest.TestCase):
                         fmt = self.options['format']
                         calls.append(fmt)
                         if fmt == 'bestaudio/best':
-                            raise RuntimeError('HTTP Error 403: Forbidden')
+                            raise RuntimeError(failure)
                         target = Path(self.options['outtmpl'].replace('%(title).120B', 'sample').replace('%(ext)s', 'mp4'))
                         shutil.copyfile(clip, target)
                         return {'title': 'sample'}
 
-                directory = root / str(with_video)
+                directory = root / (str(with_video) + str(len(failure)))
                 (directory / 'files').mkdir(parents=True)
                 qualities = {'audio': [128, 320], 'video': [64] if with_video else []}
                 (directory / 'status.json').write_text(json.dumps({
@@ -64,7 +66,7 @@ class WorkerTests(unittest.TestCase):
                     self.assertNotIn('bestaudio/best', calls)
                 else:
                     self.assertEqual(calls.count('bestaudio/best'), 1)
-                    self.assertIn('best[acodec!=none][vcodec!=none]', calls)
+                    self.assertIn('best*[acodec!=none]', calls)
 
 
 if __name__ == '__main__':
