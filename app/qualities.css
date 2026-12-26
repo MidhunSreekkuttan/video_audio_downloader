@@ -7,3 +7,9 @@
 .quality:hover{border-color:var(--accent)}
 .selected-quality{background:var(--soft);border-color:var(--accent);color:var(--accent-dark)}
 .bundle-link{display:inline-flex;padding:9px 13px;background:var(--soft);border-radius:9px;font-weight:650}
+.badge.partial{background:#fff1d6;color:#805400}
+.inspection-results{border-top:1px solid var(--line);margin-top:24px;padding-top:22px;display:grid;gap:15px}
+.media-result{border:1px solid var(--line);border-radius:13px;padding:15px;background:#fcfcff;min-width:0}
+.media-title{display:block;overflow-wrap:anywhere;font-size:16px}
+.result-group{margin-top:15px}
+.result-group small{display:block;margin-top:8px;color:var(--muted)}

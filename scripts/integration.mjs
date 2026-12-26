@@ -27,6 +27,19 @@ try {
   assert.ok(ready, 'Server did not start');
   {
     const urls = [1, 2].map(i => `http://127.0.0.1:${mediaPort}/test.mp4?item=${i}`);
+    const inspect = await fetch(`${base}/api/inspect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls }) });
+    assert.equal(inspect.status, 202);
+    let inspection = await inspect.json();
+    for (let i = 0; i < 120 && ['queued', 'running'].includes(inspection.status); i++) {
+      await delay(500);
+      inspection = await (await fetch(`${base}/api/inspect/${inspection.id}`)).json();
+    }
+    assert.equal(inspection.status, 'completed', JSON.stringify(inspection));
+    assert.equal(inspection.items.length, 2);
+    for (const item of inspection.items) {
+      assert.ok(item.qualities.video.includes(64), JSON.stringify(item));
+      assert.ok(item.qualities.audio.includes(320), JSON.stringify(item));
+    }
     const response = await fetch(`${base}/api/download`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls, qualities: { audio: [128, 320], video: [480, 1080] } }) });
     assert.equal(response.status, 202);
     const job = await response.json();

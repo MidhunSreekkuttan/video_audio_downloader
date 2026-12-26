@@ -17,9 +17,9 @@ py -3 -m venv .venv
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Choose MP3 or MP4, paste up to 10 supported links, and start the download. Completed files can be saved from the page. History is stored in the browser, and output files are stored on the server in `.downloads/`.
+Open [http://localhost:3000](http://localhost:3000). Paste up to 10 supported links and select **Inspect links**. The app reads source metadata and displays the available video resolutions for each link. Select the desired resolutions or MP3 export bitrates, then choose **Download selected**. Completed files can be saved from the page. History is stored in the browser, and output files are stored on the server in `.downloads/`.
 
-Select any combination of MP3 bitrates (128, 192, 256, or 320 kbps) and MP4 resolutions (480p, 720p, 1080p, 1440p, or 4K). Each link produces one file per selection. Up to three exports run concurrently per batch. Video uses the best available resolution within the selected limit. Increasing audio bitrate does not improve the source quality.
+Select any combination of MP3 bitrates (128, 192, 256, or 320 kbps) and the MP4 resolutions reported by the source. Each link produces one file per selection. Up to three exports run concurrently per batch. Increasing audio bitrate does not improve the source quality. Some sites do not expose all format metadata, so available options may be incomplete.
 
 For batches with multiple files, use **Download all as ZIP** to save them together. The server stores the ZIP alongside the individual files, so allow additional disk space.
 

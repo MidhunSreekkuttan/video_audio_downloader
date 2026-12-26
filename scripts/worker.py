@@ -31,7 +31,8 @@ def main():
     directory = Path(sys.argv[1])
     status_file = directory / 'status.json'
     job = json.loads(status_file.read_text(encoding='utf-8'))
-    urls = json.loads((directory / 'request.json').read_text(encoding='utf-8'))['urls']
+    request = json.loads((directory / 'request.json').read_text(encoding='utf-8'))
+    urls = request['urls']
     output = directory / 'files'
     lock = threading.Lock()
 
@@ -62,10 +63,14 @@ def main():
         'audio': [320] if job['mode'] == 'audio' else [],
         'video': [1080] if job['mode'] == 'video' else []
     }
-    tasks = [(i, url, mode, quality) for i, url in enumerate(urls)
-             for mode in ('audio', 'video') for quality in qualities[mode]]
+    selections = request.get('selections') or [qualities] * len(urls)
+    tasks = [(i, url, mode, quality) for mode in ('video', 'audio')
+             for i, url in enumerate(urls) for quality in selections[i][mode]]
     fractions = [0.0] * len(tasks)
     errors = []
+    video_sources = {}
+    audio_sources = {}
+    audio_locks = [threading.Lock() for _ in urls]
     job['status'] = 'running'
     save()
 
@@ -95,26 +100,55 @@ def main():
             'windowsfilenames': True, 'progress_hooks': [progress],
             'ffmpeg_location': ffmpeg,
         }
-        if mode == 'audio':
-            options['format'] = 'bestaudio/best'
-        else:
+        if mode == 'video':
             options.update({
                 'format': f'bv[height<={quality}]+ba/b[height<={quality}]/b[height<=?{quality}]',
                 'merge_output_format': 'mp4',
                 'postprocessors': [{'key': 'FFmpegVideoConvertor', 'preferedformat': 'mp4'}],
             })
         try:
-            with YoutubeDL(options) as downloader:
-                info = downloader.extract_info(url, download=True)
-            if not info:
-                raise RuntimeError('No media was found.')
-            candidates = [p for p in work.iterdir() if p.is_file() and
-                          p.suffix not in ('.part', '.ytdl', '.temp')]
-            if mode == 'video':
-                candidates = [p for p in candidates if p.suffix.lower() == '.mp4']
-            if not candidates:
-                raise RuntimeError('No output file was produced.')
-            source = max(candidates, key=lambda p: p.stat().st_size)
+            if mode == 'audio':
+                # Reuse a successful video download when available. This avoids
+                # requesting a separate audio stream that may have expired.
+                with audio_locks[index]:
+                    if index in video_sources:
+                        source, source_name = video_sources[index][1:]
+                    elif index in audio_sources:
+                        source, source_name = audio_sources[index]
+                    else:
+                        cache = directory / 'audio-cache' / str(index)
+                        cache.mkdir(parents=True, exist_ok=True)
+                        audio_options = {**options, 'outtmpl': str(cache / '%(title).120B.%(ext)s'),
+                                         'format': 'bestaudio/best'}
+                        try:
+                            with YoutubeDL(audio_options) as downloader:
+                                info = downloader.extract_info(url, download=True)
+                        except Exception as exc:
+                            if '403' not in str(exc):
+                                raise
+                            # Try the source's advertised combined format.
+                            audio_options['format'] = 'best[acodec!=none][vcodec!=none]'
+                            with YoutubeDL(audio_options) as downloader:
+                                info = downloader.extract_info(url, download=True)
+                        if not info:
+                            raise RuntimeError('No audio source was found.')
+                        candidates = [p for p in cache.iterdir() if p.is_file() and
+                                      p.suffix not in ('.part', '.ytdl', '.temp')]
+                        if not candidates:
+                            raise RuntimeError('No audio source file was produced.')
+                        source = max(candidates, key=lambda p: p.stat().st_size)
+                        source_name = source.stem
+                        audio_sources[index] = (source, source_name)
+            else:
+                with YoutubeDL(options) as downloader:
+                    info = downloader.extract_info(url, download=True)
+                if not info:
+                    raise RuntimeError('No media was found.')
+                candidates = [p for p in work.iterdir() if p.is_file() and p.suffix.lower() == '.mp4']
+                if not candidates:
+                    raise RuntimeError('No output file was produced.')
+                source = max(candidates, key=lambda p: p.stat().st_size)
+                source_name = source.stem
             if mode == 'video':
                 probe = subprocess.run([ffmpeg, '-hide_banner', '-i', str(source)], capture_output=True,
                                        text=True, encoding='utf-8', errors='replace')
@@ -132,7 +166,7 @@ def main():
                 label = f'video-{height}p'
             else:
                 label = f'audio-{quality}k'
-            destination = output / f'{index + 1:02d} - {mode}-{quality} - {label} - {source.stem}.{ "mp3" if mode == "audio" else "mp4"}'
+            destination = output / f'{index + 1:02d} - {mode}-{quality} - {label} - {source_name}.{ "mp3" if mode == "audio" else "mp4"}'
             if mode == 'audio':
                 subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
                                 '-vn', '-codec:a', 'libmp3lame', '-b:a', f'{quality}k', str(destination)],
@@ -141,6 +175,8 @@ def main():
                 shutil.move(str(source), destination)
             with lock:
                 job['files'].append(destination.name)
+                if mode == 'video' and (index not in video_sources or height > video_sources[index][0]):
+                    video_sources[index] = (height, destination, source_name)
         except Exception as exc:
             with lock:
                 errors.append(f'Link {index + 1} · {mode} {quality}: {exc}')
@@ -153,9 +189,11 @@ def main():
                 save()
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = [pool.submit(export, n, task) for n, task in enumerate(tasks)]
-        for future in as_completed(futures):
-            future.result()
+        for mode in ('video', 'audio'):
+            futures = [pool.submit(export, n, task) for n, task in enumerate(tasks) if task[2] == mode]
+            for future in as_completed(futures):
+                future.result()
+    shutil.rmtree(directory / 'audio-cache', ignore_errors=True)
     if len(job['files']) > 1:
         try:
             with zipfile.ZipFile(directory / 'bundle.zip', 'w', compression=zipfile.ZIP_STORED) as bundle:
@@ -165,7 +203,7 @@ def main():
         except OSError as exc:
             errors.append(f'Could not create ZIP: {exc}')
             (directory / 'bundle.zip').unlink(missing_ok=True)
-    job.update(status='completed' if job['files'] else 'failed', progress=100)
+    job.update(status=('partial' if errors else 'completed') if job['files'] else 'failed', progress=100)
     if errors:
         job['error'] = '\n'.join(errors)
     save()

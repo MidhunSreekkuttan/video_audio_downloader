@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
-import { startJob } from '@/lib/jobs';
+import { startJob, type Qualities } from '@/lib/jobs';
 export const runtime = 'nodejs';
+function validQualities(q: Qualities) {
+  return q && Array.isArray(q.audio) && Array.isArray(q.video) &&
+    q.audio.every(n => [128, 192, 256, 320].includes(n)) &&
+    q.video.every(n => Number.isInteger(n) && n >= 1 && n <= 8640) &&
+    q.audio.length + q.video.length > 0 &&
+    new Set(q.audio).size === q.audio.length && new Set(q.video).size === q.video.length;
+}
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -13,13 +20,18 @@ export async function POST(request: Request) {
       try { const url = new URL(value); return !['http:', 'https:'].includes(url.protocol) || !url.hostname; } catch { return true; }
     })) return NextResponse.json({ error: 'Enter valid HTTP or HTTPS URLs.' }, { status: 400 });
     const qualities = body.qualities ?? { audio: body.mode === 'audio' ? [320] : [], video: body.mode === 'video' ? [1080] : [] };
-    const allowedAudio = [128, 192, 256, 320];
-    const allowedVideo = [480, 720, 1080, 1440, 2160];
-    if (!Array.isArray(qualities.audio) || !Array.isArray(qualities.video) ||
-        !qualities.audio.every((q: number) => allowedAudio.includes(q)) ||
-        !qualities.video.every((q: number) => allowedVideo.includes(q)) ||
-        !qualities.audio.length && !qualities.video.length ||
-        new Set(qualities.audio).size !== qualities.audio.length || new Set(qualities.video).size !== qualities.video.length) {
+    if (body.selections !== undefined) {
+      if (!Array.isArray(body.selections) || body.selections.length !== urls.length || !body.selections.every(validQualities)) {
+        return NextResponse.json({ error: 'Select valid qualities for each link.' }, { status: 400 });
+      }
+      const selections: Qualities[] = body.selections;
+      const combined: Qualities = {
+        audio: [...new Set(selections.flatMap(q => q.audio))],
+        video: [...new Set(selections.flatMap(q => q.video))]
+      };
+      return NextResponse.json(await startJob(urls, combined, selections), { status: 202 });
+    }
+    if (!validQualities(qualities)) {
       return NextResponse.json({ error: 'Select at least one supported audio or video quality.' }, { status: 400 });
     }
     return NextResponse.json(await startJob(urls, qualities), { status: 202 });

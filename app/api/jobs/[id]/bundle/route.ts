@@ -7,7 +7,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
   try {
     const { id } = await context.params;
     const job = await readJob(id);
-    if (job.status !== 'completed' || job.files.length < 2) throw new Error();
+    if (!['completed', 'partial'].includes(job.status) || job.files.length < 2) throw new Error();
     const file = path.join(jobDir(id), 'bundle.zip');
     const stat = await fs.stat(file);
     return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { headers: {

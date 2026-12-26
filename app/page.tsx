@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { Job, Qualities } from '@/lib/jobs';
+import type { Inspection, MediaInfo } from '@/lib/inspection';
 
 type IconName = 'mark' | 'music' | 'video' | 'download' | 'link' | 'layers' | 'clock' | 'check' | 'arrow' | 'spark' | 'grid';
 const icons: Record<IconName, React.ReactNode> = {
@@ -21,20 +22,21 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 }
 
 export default function Home() {
-  const [qualities, setQualities] = useState<Qualities>({ audio: [320], video: [1080] });
   const [input, setInput] = useState('');
+  const [items, setItems] = useState<MediaInfo[]>([]);
+  const [selections, setSelections] = useState<Qualities[]>([]);
   const [tab, setTab] = useState<'workspace' | 'history'>('workspace');
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [active, setActive] = useState<Job | null>(null);
+  const [active, setActive] = useState<Job[]>([]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  function toggleQuality(kind: keyof Qualities, quality: number) {
-    setQualities(previous => ({
-      ...previous,
-      [kind]: previous[kind].includes(quality)
-        ? previous[kind].filter(q => q !== quality)
-        : [...previous[kind], quality].sort((a, b) => a - b)
+  function toggleQuality(index: number, kind: keyof Qualities, quality: number) {
+    setSelections(previous => previous.map((selection, i) => i !== index ? selection : {
+      ...selection,
+      [kind]: selection[kind].includes(quality)
+        ? selection[kind].filter(q => q !== quality)
+        : [...selection[kind], quality]
     }));
   }
 
@@ -55,32 +57,61 @@ export default function Home() {
       }).catch(() => null))).then(results => {
         const updates = new Map(results.filter((job): job is Job => job !== null).map(job => [job.id, job]));
         setJobs(previous => previous.map(job => updates.get(job.id) || job));
-        setActive(previous => previous ? updates.get(previous.id) || previous : previous);
+        setActive(previous => previous.map(job => updates.get(job.id) || job));
       });
     }, 1000);
     return () => clearInterval(timer);
   }, [pendingIds]);
 
-  async function submit(event: React.FormEvent) {
+  async function inspect(event: React.FormEvent) {
     event.preventDefault();
     const urls = input.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
     if (!urls.length || urls.length > 10) { setError('Enter between 1 and 10 links.'); return; }
-    if (!qualities.audio.length && !qualities.video.length) { setError('Select at least one audio or video quality.'); return; }
+    setError(''); setSubmitting(true);
+    setItems([]); setSelections([]);
+    try {
+      const response = await fetch('/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }) });
+      let result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not inspect links.');
+      while (result.status === 'queued' || result.status === 'running') {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        const status = await fetch(`/api/inspect/${result.id}`, { cache: 'no-store' });
+        if (!status.ok) throw new Error('Could not read inspection status.');
+        result = await status.json() as Inspection;
+      }
+      if (result.status === 'failed') throw new Error(result.error || 'Inspection failed.');
+      const found = result.items as MediaInfo[];
+      setItems(found);
+      setSelections(found.map(item => ({
+        audio: item.qualities.audio.includes(320) ? [320] : [],
+        video: item.qualities.video.length ? [item.qualities.video[0]] : []
+      })));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not inspect links.'); }
+    finally { setSubmitting(false); }
+  }
+
+  async function downloadSelected() {
+    const selected = items.map((item, i) => ({ item, qualities: selections[i] }))
+      .filter(({ qualities }) => qualities && (qualities.audio.length || qualities.video.length));
+    if (!selected.length) { setError('Select at least one quality to download.'); return; }
     setError(''); setSubmitting(true);
     try {
-      const response = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls, qualities }) });
+      const response = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        urls: selected.map(({ item }) => item.url), selections: selected.map(({ qualities }) => qualities)
+      }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not start download.');
       const job = result as Job;
-      setActive(job);
+      setActive(previous => [job, ...previous]);
       setJobs(previous => [job, ...previous]);
       try {
         const ids: string[] = JSON.parse(localStorage.getItem('media-desk-jobs') || '[]');
         localStorage.setItem('media-desk-jobs', JSON.stringify([job.id, ...ids].slice(0, 100)));
       } catch { /* History is optional. */ }
-      setInput('');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not start download.'); }
-    finally { setSubmitting(false); }
+      setItems([]); setSelections([]); setInput('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start download.');
+    } finally { setSubmitting(false); }
   }
 
   function JobCard({ job }: { job: Job }) {
@@ -90,7 +121,7 @@ export default function Home() {
         <span className={`badge ${job.status}`}>{job.status}</span></div>
       {(job.status === 'queued' || job.status === 'running') && <><div className="progress"><span style={{ width: `${job.progress}%` }} /></div><small>{job.progress}% · {job.title || 'Preparing download'}</small></>}
       {job.error && <p className="job-error">{job.error}</p>}
-      {job.status === 'completed' && job.bundle && <a className="file-link bundle-link" href={`/api/jobs/${job.id}/bundle`}><Icon name="download" size={16} /> Download all as ZIP</a>}
+      {['completed', 'partial'].includes(job.status) && job.bundle && <a className="file-link bundle-link" href={`/api/jobs/${job.id}/bundle`}><Icon name="download" size={16} /> Download all as ZIP</a>}
       {job.files.map((file, index) => <a className="file-link" key={file} href={`/api/jobs/${job.id}/files/${index}`}><Icon name="download" size={16} /><span>{file}</span></a>)}
     </div>;
   }
@@ -110,33 +141,40 @@ export default function Home() {
       </section>
       {tab === 'workspace' ? <>
         <div className="workspace-grid">
-          <form className="panel form-panel" onSubmit={submit}>
-            <div className="section-heading"><span className="section-icon"><Icon name="download" /></span><div><h2>New download</h2><p>Configure your media export.</p></div></div>
-            <div className="field"><label>Output qualities</label>
-              <div className="quality-groups">
-                {(['audio', 'video'] as const).map(kind => <div className="quality-group" key={kind}>
-                  <div className="quality-heading"><Icon name={kind === 'audio' ? 'music' : 'video'} size={19} /><strong>{kind === 'audio' ? 'Audio · MP3' : 'Video · MP4'}</strong></div>
-                  <div className="quality-options">{(kind === 'audio' ? [128, 192, 256, 320] : [480, 720, 1080, 1440, 2160]).map(q =>
-                    <button type="button" key={q} aria-pressed={qualities[kind].includes(q)} className={qualities[kind].includes(q) ? 'quality selected-quality' : 'quality'} onClick={() => toggleQuality(kind, q)}>
-                      {kind === 'audio' ? `${q} kbps` : q === 2160 ? '4K' : `${q}p`}
-                    </button>)}</div>
-                </div>)}
-              </div>
-              <div className="hint">Select any combination. Video uses the best available quality up to each selection.</div>
-            </div>
-            <div className="field"><label htmlFor="links">Media links</label><div className="input-wrap"><Icon name="link" size={19} /><textarea id="links" value={input} onChange={e => setInput(e.target.value)} placeholder="Paste your media links here…" rows={5} /></div>
+          <form className="panel form-panel" onSubmit={inspect}>
+            <div className="section-heading"><span className="section-icon"><Icon name="download" /></span><div><h2>New download</h2><p>Inspect links to see available qualities.</p></div></div>
+            <div className="field"><label htmlFor="links">Media links</label><div className="input-wrap"><Icon name="link" size={19} /><textarea id="links" value={input} disabled={submitting} onChange={e => { setInput(e.target.value); setItems([]); setSelections([]); }} placeholder="Paste your media links here…" rows={5} /></div>
               <div className="hint"><span>One URL per line, or separate with commas.</span><span>Max 10</span></div></div>
+            <button className="primary" disabled={submitting} type="submit"><Icon name="link" size={19} />{submitting ? 'Processing…' : 'Inspect links'}<Icon name="arrow" size={18} /></button>
+            {items.length > 0 && <div className="inspection-results">
+              <h2>Available qualities</h2>
+              {items.map((item, index) => <div className="media-result" key={`${item.url}-${index}`}>
+                <strong className="media-title">{item.title || item.url}</strong>
+                {item.error ? <p className="job-error">{item.error}</p> : <>
+                  {(['video', 'audio'] as const).map(kind => item.qualities[kind].length > 0 && <div className="result-group" key={kind}>
+                    <div className="quality-heading"><Icon name={kind === 'audio' ? 'music' : 'video'} size={17} /><strong>{kind === 'audio' ? 'MP3 export bitrate' : 'Video resolution'}</strong></div>
+                    <div className="quality-options">{item.qualities[kind].map(q =>
+                      <button type="button" key={q} disabled={submitting} aria-pressed={selections[index]?.[kind].includes(q) || false}
+                        className={selections[index]?.[kind].includes(q) ? 'quality selected-quality' : 'quality'} onClick={() => toggleQuality(index, kind, q)}>
+                        {kind === 'audio' ? `${q} kbps` : q === 2160 ? '4K (2160p)' : `${q}p`}
+                      </button>)}</div>
+                    {kind === 'audio' && <small>{item.audioBitrate ? `Source audio approximately ${item.audioBitrate} kbps. ` : ''}MP3 bitrates are conversion options.</small>}
+                  </div>)}
+                  {!item.qualities.video.length && !item.qualities.audio.length && <p>No supported qualities were identified.</p>}
+                </>}
+              </div>)}
+              <button type="button" className="primary" disabled={submitting} onClick={downloadSelected}><Icon name="download" size={19} />Download selected</button>
+            </div>}
             {error && <p role="alert" className="error">{error}</p>}
-            <button className="primary" disabled={submitting} type="submit"><Icon name="download" size={19} />{submitting ? 'Starting…' : 'Start download'}<Icon name="arrow" size={18} /></button>
           </form>
           <aside className="side-panel">
             <div className="art" aria-hidden="true"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-disc"><Icon name="mark" size={56} /></div><span className="art-star star-one">✦</span><span className="art-star star-two">✧</span></div>
             <div className="side-content"><div className="side-title"><Icon name="spark" size={19} /> How it works</div>
-              <div className="steps">{[['Add your links', 'Paste links from a supported source.'], ['Select qualities', 'Choose multiple MP3 and MP4 qualities.'], ['Save your files', 'Download completed files to your device.']].map(([title, desc], i) => <div className="step" key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{desc}</p></div></div>)}</div>
+              <div className="steps">{[['Inspect links', 'Paste links to discover available formats.'], ['Select qualities', 'Choose resolutions and MP3 bitrates for each item.'], ['Save your files', 'Download completed files to your device.']].map(([title, desc], i) => <div className="step" key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{desc}</p></div></div>)}</div>
             </div>
           </aside>
         </div>
-        {active && <section className="results"><h2>Current download</h2><JobCard job={active} /></section>}
+        {active.length > 0 && <section className="results"><h2>Recent downloads</h2>{active.map(job => <JobCard key={job.id} job={job} />)}</section>}
       </> : <section className="results">{jobs.length ? jobs.map(job => <JobCard key={job.id} job={job} />) : <div className="empty"><Icon name="clock" size={28} /><h2>No downloads yet</h2><p>Your completed and recent downloads will appear here.</p><button className="text-button" onClick={() => setTab('workspace')}>Go to workspace →</button></div>}</section>}
       <footer><Icon name="layers" size={16} /> Media Desk <span>·</span> Download only content you have permission to save.</footer>
     </main>
