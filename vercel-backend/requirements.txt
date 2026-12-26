@@ -1,0 +1,5 @@
+fastapi
+vercel-blob>=0.6.6,<0.7
+yt-dlp[default]
+imageio-ffmpeg
+nodejs-wheel-binaries>=22,<25

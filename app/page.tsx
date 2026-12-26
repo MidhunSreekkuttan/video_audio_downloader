@@ -117,7 +117,7 @@ export default function Home() {
     try {
       const response = await fetch('/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }) });
       let result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not inspect links.');
+      if (!response.ok) throw new Error(result.error || result.detail || 'Could not inspect links.');
       while (result.status === 'queued' || result.status === 'running') {
         await new Promise(resolve => setTimeout(resolve, 1000));
         const status = await fetch(`/api/inspect/${result.id}`, { cache: 'no-store' });
@@ -147,7 +147,7 @@ export default function Home() {
         })
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not start download.');
+      if (!response.ok) throw new Error(result.error || result.detail || 'Could not start download.');
       const job = result as Job;
       setActive(previous => [job, ...previous]);
       setJobs(previous => [job, ...previous]);
@@ -245,7 +245,7 @@ export default function Home() {
                   {!item.qualities.video.length && !item.qualities.audio.length && <p>No supported qualities were identified.</p>}
                 </>}
               </div>)}
-              <button type="button" className="primary" disabled={submitting} onClick={downloadSelected}><Icon name="download" size={19} />Download selected</button>
+              <button type="button" className="primary" disabled={submitting} onClick={downloadSelected}><Icon name="download" size={19} />{submitting ? 'Processing downloads…' : 'Download selected'}</button>
             </div>}
             {error && <p role="alert" className="error">{error}</p>}
           </form>

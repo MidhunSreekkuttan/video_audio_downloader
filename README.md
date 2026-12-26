@@ -42,6 +42,19 @@ docker run --rm -p 3000:3000 -v media-desk-data:/data media-desk
 
 The volume preserves job status and files across container restarts. Running jobs still stop if the container stops. Static hosting and short-lived serverless functions cannot reliably run these background workers. The included container is intended for trusted use.
 
+### Deploy everything on Vercel
+
+The root `vercel.json` defines a Next.js frontend and a FastAPI Python backend using Vercel Services. Both share the same deployment URL. Services are currently in beta.
+
+1. Push this repository to your Git provider and import or redeploy it in Vercel from the repository root. Select the **Services** framework preset if prompted.
+2. In the Vercel project, open **Storage**, create a **Private Blob** store, and connect it to the project for the environments you deploy to.
+3. Redeploy after connecting the store. Remove the old `MEDIA_BACKEND_URL` variable if you previously configured it.
+4. Open the deployment URL and inspect a link. The backend runs Python and FFmpeg in a Vercel Function, then saves completed exports and job records to Blob.
+
+Vercel functions have execution, memory, and temporary disk limits. Inspection and export requests wait for the function to finish, so large batches or 4K exports can time out. Try fewer links or qualities if that happens. Blob storage and function usage may incur charges. Source websites can also refuse downloads. This setup has local tests with a simulated Blob store; a real Vercel deployment and Blob connection still need to be verified.
+
+The original local Node/Python workflow and container option remain available. For a local test of the Vercel API, install `vercel-backend/requirements.txt` into your Python environment and run `python scripts/test_vercel_api.py`. That test uses a local silent clip and an in-memory Blob substitute.
+
 ## Original command-line tools
 
 # Audio & Video Downloader
