@@ -29,6 +29,19 @@ For a production build, run `npm run build` followed by `npm start`. Run `npm ru
 
 This app is intended for local or trusted use. It requires a persistent Node.js server with Python, FFmpeg, and writable storage. Serverless hosts with short execution limits or ephemeral storage are unsuitable for this worker design. Download only content you have permission to save. Files remain in `.downloads/` until you remove them.
 
+## Deploying the worker
+
+Run one persistent Node.js instance with Python requirements installed and the `scripts/` directory present. Set `PYTHON_BIN` to the Python executable and `MEDIA_DATA_DIR` to a writable persistent directory. All requests for a job must see the same directory. Without that variable the app uses `.downloads/` under the working directory.
+
+For a container deployment, build and run the included image on a host that supports long-running containers and persistent volumes.
+
+```sh
+docker build -t media-desk .
+docker run --rm -p 3000:3000 -v media-desk-data:/data media-desk
+```
+
+The volume preserves job status and files across container restarts. Running jobs still stop if the container stops. Static hosting and short-lived serverless functions cannot reliably run these background workers. The included container is intended for trusted use.
+
 ## Original command-line tools
 
 # Audio & Video Downloader

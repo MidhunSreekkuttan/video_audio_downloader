@@ -1,0 +1,10 @@
+node_modules
+.next
+.venv
+.downloads
+.git
+.env*
+.media-desk-*
+.media-desk.log
+*.tsbuildinfo
+__pycache__

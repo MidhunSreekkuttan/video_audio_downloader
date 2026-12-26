@@ -9,10 +9,12 @@ export type Job = {
   mode: 'audio' | 'video' | 'both'; qualities?: Qualities; total: number; current: number; progress: number;
   title?: string; error?: string; files: string[]; bundle?: boolean;
 };
-const root = path.join(process.cwd(), '.downloads');
+const root = process.env.MEDIA_DATA_DIR
+  ? path.resolve(/* turbopackIgnore: true */ process.env.MEDIA_DATA_DIR)
+  : path.join(process.cwd(), '.downloads');
 export function jobDir(id: string) {
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id)) throw new Error('Invalid job ID');
-  return path.join(root, id);
+  return path.join(/* turbopackIgnore: true */ root, id);
 }
 export async function readJob(id: string): Promise<Job> {
   return JSON.parse(await fs.readFile(path.join(jobDir(id), 'status.json'), 'utf8'));

@@ -9,5 +9,10 @@ export async function POST(request: Request) {
       try { return !['http:', 'https:'].includes(new URL(value).protocol); } catch { return true; }
     })) return NextResponse.json({ error: 'Enter 1–10 valid HTTP or HTTPS links.' }, { status: 400 });
     return NextResponse.json(await startInspection(urls), { status: 202 });
-  } catch { return NextResponse.json({ error: 'Could not inspect links.' }, { status: 500 }); }
+  } catch (error) {
+    console.error('Could not create inspection job', error);
+    return NextResponse.json({
+      error: 'The server could not start inspection. Check deployment logs, Python setup, and writable persistent storage.'
+    }, { status: 500 });
+  }
 }

@@ -35,7 +35,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Select at least one supported audio or video quality.' }, { status: 400 });
     }
     return NextResponse.json(await startJob(urls, qualities), { status: 202 });
-  } catch {
+  } catch (error) {
+    console.error('Could not create download job', error);
     return NextResponse.json({ error: 'Could not start the download.' }, { status: 500 });
   }
 }
