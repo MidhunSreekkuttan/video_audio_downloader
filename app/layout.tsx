@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import './qualities.css';
 import './batch-links.css';
+import './green-studio.css';
 
 export const metadata: Metadata = {
   title: 'Media Desk — Audio & Video Downloader',

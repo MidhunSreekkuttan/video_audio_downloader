@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { Job, Qualities } from '@/lib/jobs';
 import type { Inspection, MediaInfo } from '@/lib/inspection';
+import SignalArtwork from './SignalArtwork';
 
 type IconName = 'mark' | 'music' | 'video' | 'download' | 'link' | 'layers' | 'clock' | 'check' | 'arrow' | 'spark' | 'grid';
 const icons: Record<IconName, React.ReactNode> = {
@@ -174,16 +175,17 @@ export default function Home() {
 
   return <div className="shell">
     <header className="topbar"><div className="nav-inner">
-      <div className="brand"><span className="brand-mark"><Icon name="mark" size={25} /></span><span>Media Desk</span></div>
+      <div className="brand"><span className="brand-mark"><Icon name="mark" size={25} /></span><span>Media Desk</span><span className="brand-tag">STUDIO</span></div>
       <nav aria-label="Main navigation">
         <button className={tab === 'workspace' ? 'selected' : ''} onClick={() => setTab('workspace')}><Icon name="grid" size={17} /> Workspace</button>
         <button className={tab === 'history' ? 'selected' : ''} onClick={() => setTab('history')}><Icon name="clock" size={17} /> History</button>
       </nav>
     </div></header>
     <main>
-      <section className="intro"><div className="eyebrow"><span className="dot" /> MEDIA WORKSPACE</div>
-        <h1>{tab === 'workspace' ? 'Download your media' : 'Download history'}</h1>
-        <p>{tab === 'workspace' ? 'Turn supported links into audio and video files, all in one place.' : 'Find the files created in this browser session history.'}</p>
+      <section className="intro"><div className="intro-copy"><div className="eyebrow"><span className="dot" /> MEDIA WORKSPACE</div>
+        <h1>{tab === 'workspace' ? <>Your media, <span>on demand.</span></> : <>Download <span>history.</span></>}</h1>
+        <p>{tab === 'workspace' ? 'Inspect links, pick your quality, and export audio or video.' : 'Find the files created in this browser history.'}</p></div>
+        <SignalArtwork />
       </section>
       {tab === 'workspace' ? <>
         <div className="workspace-grid">
