@@ -1,3 +1,30 @@
+# Media Desk — Next.js Audio & Video Downloader
+
+The web app runs the interface and API on the same origin. It uses Next.js Route Handlers to start a Python worker with `yt-dlp` and FFmpeg. The original Windows scripts remain available below.
+
+## Run the web app
+
+Install Node.js 20.9 or newer and Python 3.10 or newer. On Windows, the Python `py` launcher should be available. The Python requirements include a bundled FFmpeg fallback.
+
+From PowerShell in this folder:
+
+```powershell
+npm install
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). Choose MP3 or MP4, paste up to 10 supported links, and start the download. Completed files can be saved from the page. History is stored in the browser, and output files are stored on the server in `.downloads/`.
+
+The API uses the same address, for example `http://localhost:3000/api/download`. No separate frontend or backend port is required.
+
+For a production build, run `npm run build` followed by `npm start`. Run `npm run typecheck` for TypeScript checks and `node scripts/smoke.mjs` after building for a local API smoke test. On Linux or macOS, create the environment with `python3 -m venv .venv` and install requirements with `.venv/bin/python -m pip install -r requirements.txt`. The app automatically uses `.venv` when present. Set `PYTHON_BIN` to override the Python executable.
+
+This app is intended for local or trusted use. It requires a persistent Node.js server with Python, FFmpeg, and writable storage. Serverless hosts with short execution limits or ephemeral storage are unsuitable for this worker design. Download only content you have permission to save. Files remain in `.downloads/` until you remove them.
+
+## Original command-line tools
+
 # Audio & Video Downloader
 
 A simple Python-based downloader that lets you download audio as MP3 files or videos as MP4 files from supported URLs using [`yt-dlp`](https://github.com/yt-dlp/yt-dlp). A folder-selection dialog lets you choose where the downloaded files should be saved.
