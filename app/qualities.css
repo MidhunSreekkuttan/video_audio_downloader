@@ -1,0 +1,9 @@
+.quality-groups{display:grid;gap:13px}
+.quality-group{border:1px solid var(--line);border-radius:13px;padding:14px;background:#fcfcff}
+.quality-heading{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:11px}
+.quality-heading svg{color:var(--accent)}
+.quality-options{display:flex;gap:7px;flex-wrap:wrap}
+.quality{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:white;color:var(--muted);font-size:12px;font-weight:650}
+.quality:hover{border-color:var(--accent)}
+.selected-quality{background:var(--soft);border-color:var(--accent);color:var(--accent-dark)}
+.bundle-link{display:inline-flex;padding:9px 13px;background:var(--soft);border-radius:9px;font-weight:650}

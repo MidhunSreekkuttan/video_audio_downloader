@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { Job } from '@/lib/jobs';
+import type { Job, Qualities } from '@/lib/jobs';
 
 type IconName = 'mark' | 'music' | 'video' | 'download' | 'link' | 'layers' | 'clock' | 'check' | 'arrow' | 'spark' | 'grid';
 const icons: Record<IconName, React.ReactNode> = {
@@ -21,13 +21,22 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 }
 
 export default function Home() {
-  const [mode, setMode] = useState<'audio' | 'video'>('audio');
+  const [qualities, setQualities] = useState<Qualities>({ audio: [320], video: [1080] });
   const [input, setInput] = useState('');
   const [tab, setTab] = useState<'workspace' | 'history'>('workspace');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [active, setActive] = useState<Job | null>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  function toggleQuality(kind: keyof Qualities, quality: number) {
+    setQualities(previous => ({
+      ...previous,
+      [kind]: previous[kind].includes(quality)
+        ? previous[kind].filter(q => q !== quality)
+        : [...previous[kind], quality].sort((a, b) => a - b)
+    }));
+  }
 
   useEffect(() => {
     try {
@@ -56,9 +65,10 @@ export default function Home() {
     event.preventDefault();
     const urls = input.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
     if (!urls.length || urls.length > 10) { setError('Enter between 1 and 10 links.'); return; }
+    if (!qualities.audio.length && !qualities.video.length) { setError('Select at least one audio or video quality.'); return; }
     setError(''); setSubmitting(true);
     try {
-      const response = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls, mode }) });
+      const response = await fetch('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls, qualities }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not start download.');
       const job = result as Job;
@@ -76,10 +86,11 @@ export default function Home() {
   function JobCard({ job }: { job: Job }) {
     return <div className="job-card">
       <div className="job-heading"><span className="job-icon"><Icon name={job.mode === 'audio' ? 'music' : 'video'} /></span>
-        <div className="job-name"><strong>{job.mode === 'audio' ? 'Audio' : 'Video'} download</strong><small>{job.total} {job.total === 1 ? 'link' : 'links'}</small></div>
+        <div className="job-name"><strong>{job.mode === 'both' ? 'Audio & video' : job.mode === 'audio' ? 'Audio' : 'Video'} download</strong><small>{job.current} of {job.total} exports processed</small></div>
         <span className={`badge ${job.status}`}>{job.status}</span></div>
       {(job.status === 'queued' || job.status === 'running') && <><div className="progress"><span style={{ width: `${job.progress}%` }} /></div><small>{job.progress}% · {job.title || 'Preparing download'}</small></>}
       {job.error && <p className="job-error">{job.error}</p>}
+      {job.status === 'completed' && job.bundle && <a className="file-link bundle-link" href={`/api/jobs/${job.id}/bundle`}><Icon name="download" size={16} /> Download all as ZIP</a>}
       {job.files.map((file, index) => <a className="file-link" key={file} href={`/api/jobs/${job.id}/files/${index}`}><Icon name="download" size={16} /><span>{file}</span></a>)}
     </div>;
   }
@@ -101,13 +112,18 @@ export default function Home() {
         <div className="workspace-grid">
           <form className="panel form-panel" onSubmit={submit}>
             <div className="section-heading"><span className="section-icon"><Icon name="download" /></span><div><h2>New download</h2><p>Configure your media export.</p></div></div>
-            <div className="field"><label>Output format</label><div className="formats">
-              {(['audio', 'video'] as const).map(value => <button type="button" key={value} aria-pressed={mode === value} className={`format ${mode === value ? 'chosen' : ''}`} onClick={() => setMode(value)}>
-                <span className="format-icon"><Icon name={value === 'audio' ? 'music' : 'video'} size={23} /></span>
-                <span><strong>{value === 'audio' ? 'Audio' : 'Video'}</strong><small>{value === 'audio' ? 'MP3 · 320 kbps' : 'MP4 · Best available'}</small></span>
-                <span className="radio">{mode === value && <span />}</span>
-              </button>)}
-            </div></div>
+            <div className="field"><label>Output qualities</label>
+              <div className="quality-groups">
+                {(['audio', 'video'] as const).map(kind => <div className="quality-group" key={kind}>
+                  <div className="quality-heading"><Icon name={kind === 'audio' ? 'music' : 'video'} size={19} /><strong>{kind === 'audio' ? 'Audio · MP3' : 'Video · MP4'}</strong></div>
+                  <div className="quality-options">{(kind === 'audio' ? [128, 192, 256, 320] : [480, 720, 1080, 1440, 2160]).map(q =>
+                    <button type="button" key={q} aria-pressed={qualities[kind].includes(q)} className={qualities[kind].includes(q) ? 'quality selected-quality' : 'quality'} onClick={() => toggleQuality(kind, q)}>
+                      {kind === 'audio' ? `${q} kbps` : q === 2160 ? '4K' : `${q}p`}
+                    </button>)}</div>
+                </div>)}
+              </div>
+              <div className="hint">Select any combination. Video uses the best available quality up to each selection.</div>
+            </div>
             <div className="field"><label htmlFor="links">Media links</label><div className="input-wrap"><Icon name="link" size={19} /><textarea id="links" value={input} onChange={e => setInput(e.target.value)} placeholder="Paste your media links here…" rows={5} /></div>
               <div className="hint"><span>One URL per line, or separate with commas.</span><span>Max 10</span></div></div>
             {error && <p role="alert" className="error">{error}</p>}
@@ -116,7 +132,7 @@ export default function Home() {
           <aside className="side-panel">
             <div className="art" aria-hidden="true"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-disc"><Icon name="mark" size={56} /></div><span className="art-star star-one">✦</span><span className="art-star star-two">✧</span></div>
             <div className="side-content"><div className="side-title"><Icon name="spark" size={19} /> How it works</div>
-              <div className="steps">{[['Add your links', 'Paste links from a supported source.'], ['Choose a format', 'Export as MP3 audio or MP4 video.'], ['Save your files', 'Download completed files to your device.']].map(([title, desc], i) => <div className="step" key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{desc}</p></div></div>)}</div>
+              <div className="steps">{[['Add your links', 'Paste links from a supported source.'], ['Select qualities', 'Choose multiple MP3 and MP4 qualities.'], ['Save your files', 'Download completed files to your device.']].map(([title, desc], i) => <div className="step" key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{desc}</p></div></div>)}</div>
             </div>
           </aside>
         </div>

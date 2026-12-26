@@ -25,8 +25,9 @@ try {
     await delay(500);
   }
   assert.ok(ready, 'Server did not start');
-  for (const mode of ['audio', 'video']) {
-    const response = await fetch(`${base}/api/download`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, urls: [`http://127.0.0.1:${mediaPort}/test.mp4`] }) });
+  {
+    const urls = [1, 2].map(i => `http://127.0.0.1:${mediaPort}/test.mp4?item=${i}`);
+    const response = await fetch(`${base}/api/download`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls, qualities: { audio: [128, 320], video: [480, 1080] } }) });
     assert.equal(response.status, 202);
     const job = await response.json();
     let status = job;
@@ -35,10 +36,18 @@ try {
       status = await (await fetch(`${base}/api/jobs/${job.id}`)).json();
     }
     assert.equal(status.status, 'completed', JSON.stringify(status));
-    assert.ok(status.files[0].endsWith(mode === 'audio' ? '.mp3' : '.mp4'));
-    const file = await fetch(`${base}/api/jobs/${job.id}/files/0`);
-    assert.equal(file.status, 200);
-    assert.ok((await file.arrayBuffer()).byteLength > 0);
+    assert.equal(status.files.length, 8, JSON.stringify(status));
+    assert.equal(status.files.filter(file => file.endsWith('.mp3')).length, 4);
+    assert.equal(status.files.filter(file => file.endsWith('.mp4')).length, 4);
+    assert.equal(status.bundle, true);
+    const bundle = await fetch(`${base}/api/jobs/${job.id}/bundle`);
+    assert.equal(bundle.status, 200);
+    assert.ok((await bundle.arrayBuffer()).byteLength > 0);
+    for (let i = 0; i < status.files.length; i++) {
+      const file = await fetch(`${base}/api/jobs/${job.id}/files/${i}`);
+      assert.equal(file.status, 200);
+      assert.ok((await file.arrayBuffer()).byteLength > 0);
+    }
   }
   console.log('Integration test passed: local MP3 and MP4 conversion and file downloads.');
 } finally {

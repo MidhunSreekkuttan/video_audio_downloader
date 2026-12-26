@@ -6,7 +6,9 @@ The web app runs the interface and API on the same origin. It uses Next.js Route
 
 Install Node.js 20.9 or newer and Python 3.10 or newer. On Windows, the Python `py` launcher should be available. The Python requirements include a bundled FFmpeg fallback.
 
-From PowerShell in this folder:
+After installation, on Windows double-click **Media Desk.vbs** to start the app invisibly and open it in your browser. Double-click **Stop Media Desk.vbs** to stop the launcher. Startup logs are in `.media-desk.log`. Downloads run using windowless Python and FFmpeg processes on Windows.
+
+For initial setup, from PowerShell in this folder:
 
 ```powershell
 npm install
@@ -16,6 +18,10 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Choose MP3 or MP4, paste up to 10 supported links, and start the download. Completed files can be saved from the page. History is stored in the browser, and output files are stored on the server in `.downloads/`.
+
+Select any combination of MP3 bitrates (128, 192, 256, or 320 kbps) and MP4 resolutions (480p, 720p, 1080p, 1440p, or 4K). Each link produces one file per selection. Up to three exports run concurrently per batch. Video uses the best available resolution within the selected limit. Increasing audio bitrate does not improve the source quality.
+
+For batches with multiple files, use **Download all as ZIP** to save them together. The server stores the ZIP alongside the individual files, so allow additional disk space.
 
 The API uses the same address, for example `http://localhost:3000/api/download`. No separate frontend or backend port is required.
 
